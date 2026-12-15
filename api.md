@@ -204,11 +204,13 @@ Retrieves the full definition of a form (HTML, JSON schema, CSS) by its UUID.
 | `Type` | `string` | Form type |
 | `Recipient` | `string` | Address notified on submission |
 | `OldFormId` | `int?` | Legacy form ID, if migrated |
-| `SubscriptionListId` | `string` | Associated subscription list ID |
+| `SubscriptionListId` | `string` | Legacy Paubox Marketing subscription list ID (see below) |
 | `Deleted` | `bool` | Soft-delete flag |
 | `Archived` | `bool` | Archive flag |
 | `CreatedAt` | `DateTime` | Creation timestamp |
 | `UpdatedAt` | `DateTime` | Last update timestamp |
+
+`SubscriptionListId` links a form to a legacy Paubox Marketing subscription list. The Forms service still honours it for forms already linked that way, but new forms should be linked to a Marketing segment in the Email API with `POST https://api.paubox.com/v1/email/segments/{segment_id}/forms` (body `{"form_id": "..."}`).
 
 **Errors:** Throws `PauboxApiException` if the form is not found or the response is invalid.
 
@@ -309,7 +311,7 @@ Creates a new form.
 | `Recipient` | `string` | No | Address notified on submission |
 | `Signable` | `bool` | No | Whether the form supports e-signatures |
 | `SignatureConfirmationLabel` | `string` | No | Label shown on signature confirmation |
-| `SubscriptionListId` | `string` | No | Associated subscription list ID |
+| `SubscriptionListId` | `string` | No | Legacy Paubox Marketing subscription list ID (see [`GetForm`](#getformstring-formid--form)) |
 | `Type` | `string` | No | Form type |
 | `Active` | `bool` | No | Whether the form accepts submissions |
 | `Version` | `int` | No | Schema version |
@@ -362,7 +364,7 @@ and fields left `null` are omitted from the request body and left unchanged by t
 | `VanityUrl` | `string` | Custom URL slug |
 | `Recipient` | `string` | Address notified on submission |
 | `Active` | `bool?` | Whether the form accepts submissions |
-| `SubscriptionListId` | `string` | Associated subscription list ID |
+| `SubscriptionListId` | `string` | Legacy Paubox Marketing subscription list ID (see [`GetForm`](#getformstring-formid--form)) |
 
 **Response:** `UpdateFormResponse`
 
