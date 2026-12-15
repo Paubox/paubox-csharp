@@ -1,4 +1,6 @@
 using System;
+using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 
 namespace Paubox
 {
@@ -16,6 +18,7 @@ namespace Paubox
         public string Verb { get; }
         public string Endpoint { get; }
         public string Body { get; }
+        public string Name { get; }
 
         public PauboxApiException(int statusCode, string verb, string endpoint, string body)
             : base($"{verb} {endpoint} -> {statusCode}")
@@ -24,6 +27,23 @@ namespace Paubox
             Verb = verb;
             Endpoint = endpoint;
             Body = body;
+            Name = ParseName(body);
+        }
+
+        private static string ParseName(string body)
+        {
+            if (string.IsNullOrWhiteSpace(body))
+                return null;
+            try
+            {
+                var parsed = JToken.Parse(body) as JObject;
+                var name = parsed?["name"];
+                return name != null && name.Type == JTokenType.String ? (string)name : null;
+            }
+            catch (JsonException)
+            {
+                return null;
+            }
         }
     }
 }

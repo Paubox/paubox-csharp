@@ -28,4 +28,24 @@ public class PauboxApiExceptionTest
         StringAssert.DoesNotContain("patient@example.com", ex.Message);
         StringAssert.DoesNotContain("error", ex.Message);
     }
+
+    [Test]
+    public void NameComesFromTheErrorEnvelope()
+    {
+        var ex = new PauboxApiException(422, "POST", "contacts",
+            "{\"statusCode\":422,\"name\":\"validation_error\",\"message\":\"`email`: is required\"}");
+
+        Assert.AreEqual("validation_error", ex.Name);
+        Assert.AreEqual("POST contacts -> 422", ex.Message);
+    }
+
+    [Test]
+    public void NameIsNullWhenTheBodyHasNone()
+    {
+        Assert.IsNull(new PauboxApiException(403, "GET", "api/forms", "{\"error\":\"forbidden\"}").Name);
+        Assert.IsNull(new PauboxApiException(502, "GET", "contacts", "<html>Bad Gateway</html>").Name);
+        Assert.IsNull(new PauboxApiException(500, "GET", "contacts", "").Name);
+        Assert.IsNull(new PauboxApiException(500, "GET", "contacts", null).Name);
+        Assert.IsNull(new PauboxApiException(500, "GET", "contacts", "[1,2]").Name);
+    }
 }

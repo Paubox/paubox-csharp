@@ -9,7 +9,8 @@ opens.
 
 The Paubox Forms API allows your application to retrieve form definitions and submit form responses.
 
-The API wrapper allows you to construct and send messages, and interact with Paubox Forms.
+The API wrapper allows you to construct and send messages, manage marketing contacts, segments, broadcasts and
+automations through the Email API, and interact with Paubox Forms.
 
 - [Installation](#installation)
   - [Getting Paubox API Credentials](#getting-paubox-api-credentials)
@@ -35,6 +36,12 @@ The API wrapper allows you to construct and send messages, and interact with Pau
     - [Get Dynamic Template](#get-dynamic-template)
     - [List Dynamic Templates](#list-dynamic-templates)
     - [Send a Dynamically Templated Message](#send-a-dynamically-templated-message)
+- [Marketing (Email API)](#marketing-email-api)
+  - [Initializing the MarketingLibrary](#initializing-the-marketinglibrary)
+  - [Contacts and segments](#contacts-and-segments)
+  - [Paging](#paging)
+  - [Broadcasts](#broadcasts)
+  - [Errors](#errors)
 - [Paubox Forms](#paubox-forms)
   - [Initializing the FormsLibrary](#initializing-the-formslibrary)
   - [Get Form](#get-form)
@@ -490,6 +497,88 @@ Then, call the `EmailLibrary.SendTemplatedMessage` method to send the message:
 
 ```csharp
 SendTemplatedMessageResponse response = paubox.SendTemplatedMessage(message);
+```
+
+## Marketing (Email API)
+
+Contacts, segments, topics, events, broadcasts, automations, imports, exports, the audit log,
+settings, templates and suppressions are part of the Paubox Email API. `MarketingLibrary` wraps them,
+using the same base URL (`https://api.paubox.com/v1/email/`) and the same API key as `EmailLibrary`.
+A key with the `email_api` or `marketing` scope works.
+
+See [api.md](api.md#email-api-marketing) for every method, its HTTP route and its types.
+
+### Initializing the MarketingLibrary
+
+```csharp
+var marketing = new MarketingLibrary("your-api-key");
+
+// Or read APIKey from IConfiguration, like EmailLibrary
+var marketing = new MarketingLibrary(Configuration);
+```
+
+### Contacts and segments
+
+```csharp
+marketing.CreateContact(new CreateContactRequest
+{
+    Email = "jane@example.com",
+    FirstName = "Jane",
+    Properties = new Dictionary<string, object> { ["plan"] = "pro" }
+});
+
+Contact jane = marketing.GetContact("jane@example.com");
+
+CreateSegmentResponse segment = marketing.CreateSegment(new SegmentRequest
+{
+    Name = "Pro plan",
+    Filter = new { type = "rule", field = "contact.properties.plan", @operator = "eq", value = "pro" }
+});
+```
+
+### Paging
+
+Lists return `MarketingList<T>` with `HasMore` and `Data`. Pass `Limit` (1-100) and the last id you
+have as `After` to get the next page, or the first id as `Before` for the previous one.
+
+```csharp
+MarketingList<Contact> page = marketing.ListContacts(new ListContactsParams { Limit = 100 });
+if (page.HasMore)
+{
+    page = marketing.ListContacts(new ListContactsParams { Limit = 100, After = page.Data[page.Data.Count - 1].Id });
+}
+```
+
+### Broadcasts
+
+```csharp
+MarketingObjectResponse draft = marketing.CreateBroadcast(new BroadcastRequest
+{
+    Name = "October update",
+    SegmentId = segment.Id,
+    From = "news@example.com",
+    Subject = "What is new in October",
+    Html = "<p>Hi {{contact.first_name}}</p><p><a href=\"{{{unsubscribe_url}}}\">Unsubscribe</a></p>"
+});
+
+BroadcastAudience audience = marketing.GetBroadcastAudience(draft.Id);
+marketing.SendBroadcast(draft.Id, new SendBroadcastRequest { ExpectedRecipientsCount = audience.RecipientsCount });
+```
+
+### Errors
+
+Non-2xx responses throw `PauboxApiException`. Its `Name` is the API's error name (`not_found`,
+`conflict`, `validation_error`, ...), and `Body` keeps the raw `{"statusCode", "name", "message"}` body.
+
+```csharp
+try
+{
+    marketing.GetContact("nobody@example.com");
+}
+catch (PauboxApiException ex) when (ex.Name == "not_found")
+{
+    Console.WriteLine("No such contact");
+}
 ```
 
 ## Paubox Forms
