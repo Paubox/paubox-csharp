@@ -565,10 +565,26 @@ BroadcastAudience audience = marketing.GetBroadcastAudience(draft.Id);
 marketing.SendBroadcast(draft.Id, new SendBroadcastRequest { ExpectedRecipientsCount = audience.RecipientsCount });
 ```
 
+### Clearing fields on update
+
+Fields the API lets you clear are typed `Optional<T>`. Leave one unassigned and it isn't sent; assign
+`null` and an explicit JSON `null` is sent, which clears it. For example, to switch a template-based
+draft to inline HTML:
+
+```csharp
+marketing.UpdateBroadcast(draft.Id, new BroadcastRequest { TemplateId = null, Html = "<p>Hi</p>" });
+```
+
+See [api.md](api.md#conventions) for the full list of clearable fields.
+
 ### Errors
 
-Non-2xx responses throw `PauboxApiException`. Its `Name` is the API's error name (`not_found`,
-`conflict`, `validation_error`, ...), and `Body` keeps the raw `{"statusCode", "name", "message"}` body.
+Non-2xx responses throw `PauboxApiException`, and `Body` keeps the raw response. For the
+`{"statusCode", "name", "message"}` body, `Name` is the API's error name (`not_found`, `conflict`,
+`validation_error`, ...) and `Detail` is its message. Auth failures from `/templates`,
+`/template-folders` and `/suppressions` use `{"errors": [{"code", "title", "details"}]}` instead; then
+`Name` is `title`, `Detail` is `details` and `ErrorCode` is `code`. `Message` never contains ids, emails
+or query strings.
 
 ```csharp
 try
@@ -835,8 +851,9 @@ File.WriteAllBytes("submission.pdf", pdf);
 #### Error handling
 
 Every management method throws `PauboxApiException` on a non-2xx response. The exception's
-`Message` property carries only `{verb} {endpoint} -> {status}` — the raw response body is on
-the `Body` property so structured loggers don't pick it up by default (submission responses
+`Message` property carries only `{verb} {path} -> {status}`, with ids replaced by `:id` and the
+query string dropped — the raw response body is on the `Body` property and the full request path
+on `Endpoint`, so structured loggers don't pick them up by default (submission responses
 can carry submitter-supplied content).
 
 ```csharp
@@ -846,7 +863,7 @@ try
 }
 catch (PauboxApiException ex)
 {
-    Console.WriteLine($"HTTP {ex.StatusCode}: {ex.Verb} {ex.Endpoint}");
+    Console.WriteLine(ex.Message);
     // ex.Body is the raw response — opt in when you know the endpoint's contract
 }
 ```

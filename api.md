@@ -157,8 +157,11 @@ var marketing = new MarketingLibrary(configuration);
 
 ### Conventions
 
-- **Creates and updates** return `MarketingObjectResponse` (`Object`, `Id`). Templates, template
-  folders, suppressions, imports and exports return the whole resource instead.
+- **Creates and updates** return `MarketingObjectResponse` (`Object`, `Id`), except where the API
+  returns the whole resource: `CreateTemplate`/`UpdateTemplate` return `Template`,
+  `CreateTemplateFolder`/`UpdateTemplateFolder` return `TemplateFolder`, `CreateSuppression` returns
+  `Suppression`, `CreateExport` returns `Export` (202, still processing), `CreateContactImport` and
+  `StartContactImport` return `ContactImport`, and `UpdateSettings` returns `MarketingSettings`.
 - **Deletes** return `MarketingDeletedResponse` (`Object`, `Id`, `Deleted == true`).
 - **Lists** return `MarketingList<T>` (`Object == "list"`, `HasMore`, `Data`), newest first. Page with
   `MarketingListParams` (or a subclass that adds filters): `Limit` (1-100, default 20), `After` (the
@@ -168,10 +171,34 @@ var marketing = new MarketingLibrary(configuration);
 - **Polymorphic fields** (segment filters, automation steps, event schemas, event payloads,
   template `editor_json`) are `object` on requests, so an anonymous object, a dictionary or a
   `JObject` all work, and `JToken`/`JObject` on responses.
-- **Partial updates:** request properties left `null` are not sent, so the server leaves them alone.
+- **Partial updates and clearing fields:** fields the API lets you clear are typed `Optional<T>`. A
+  property you never assign is not sent, so the server leaves it alone. Assigning `null` sends an
+  explicit JSON `null`, which clears the field; assigning a value sends that value. `IsSet` and `Value`
+  tell you which state an `Optional<T>` is in. Other request properties are plain types and are not
+  sent when `null`. The clearable fields are:
+  - `UpdateContactRequest`: `FirstName`, `LastName`
+  - `UpdateContactPropertyRequest`: `Label`, `FallbackValue`
+  - `SegmentRequest`: `Filter`
+  - `UpdateTopicRequest`: `Description`
+  - `BroadcastRequest`: `Name`, `TopicId`, `PreviewText`, `Html`, `Text`, `TemplateId`, `BrandId`
+  - `TemplateRequest`: `Alias`, `Subject`, `From`, `ReplyTo`, `Text`, `PreviewText`, `FolderId`
+  - `UpdateSettingsRequest`: every field of `Business`, `Sending` and `UnsubscribePage`, and
+    `AutoPause.BounceRate` / `AutoPause.ComplaintRate`
 - Ids that must be UUIDs are checked before any request (`ArgumentException`). Contacts can also be
   addressed by email, events by name, templates by alias and suppressions by email; those values are
-  URL-escaped.
+  percent-encoded (a space becomes `%20`), and an empty value, `.` or `..` throws `ArgumentException`
+  before any request, so a value can never change which resource a request goes to.
+
+```csharp
+marketing.UpdateBroadcast(draftId, new BroadcastRequest
+{
+    TemplateId = null,
+    Html = "<p>Hi {{contact.first_name}}</p>",
+    Text = "Hi"
+});
+
+marketing.UpdateTemplate(templateId, new TemplateRequest { FolderId = null });
+```
 
 ```csharp
 string after = null;
@@ -183,9 +210,16 @@ do
 } while (after != null);
 ```
 
-Errors throw `PauboxApiException`. The API's error body is `{"statusCode", "name", "message"}`; the
-exception exposes `name` as `Name` (for example `not_found`, `conflict`, `validation_error`) and keeps
-the raw body on `Body`. Switch on `Name`; the message is meant for people and can change.
+Errors throw `PauboxApiException`, which keeps the raw body on `Body`. The API answers in one of two
+formats, and the exception maps both:
+
+| Body | `Name` | `Detail` | `ErrorCode` |
+|---|---|---|---|
+| `{"statusCode":403,"name":"invalid_api_key","message":"API key is invalid"}` (marketing resources, and non-auth errors from templates and suppressions) | `name` | `message` | `null` |
+| `{"errors":[{"code":401,"title":"Invalid Access Token","details":"Access token is missing or does not match endpoint username"}]}` (auth failures, such as a bad key or an inactive account, from `/templates`, `/template-folders` and `/suppressions`) | `errors[0].title` | `errors[0].details` | `errors[0].code` |
+
+Switch on `StatusCode` and `Name` (for example `not_found`, `conflict`, `validation_error`); `Detail` is
+meant for people and can change.
 
 ```csharp
 try
@@ -381,13 +415,20 @@ marketing.SendEvent(new SendEventRequest
 | `TestBroadcast(string id, TestBroadcastRequest)` | `POST /broadcasts/{id}/test` | `MarketingList<TestSendResult>` |
 | `SendBroadcast(string id, SendBroadcastRequest)` | `POST /broadcasts/{id}/send` | `MarketingStatusResponse` |
 | `CancelBroadcast(string id)` | `POST /broadcasts/{id}/cancel` | `MarketingStatusResponse` |
-| `ListBroadcastRecipients(string id, ListBroadcastRecipientsParams)` | `GET /broadcasts/{id}/recipients` | `MarketingList<BroadcastRecipient>` |
+| `ListBroadcastRecipients(string id, string type, ListBroadcastRecipientsParams)` | `GET /broadcasts/{id}/recipients` | `MarketingList<BroadcastRecipient>` |
 | `ListBroadcastClickedLinks(string id, MarketingListParams)` | `GET /broadcasts/{id}/clicked-links` | `MarketingList<ClickedLink>` |
 
 Creating a broadcast always makes a draft. Check the audience, then send it, passing the count you
 approved: the send is refused (409) if the audience grew more than 5% beyond it. `ScheduledAt` is an
 RFC 3339 time or `in <n> minutes|hours|days`; leave it null to send now. Sending needs a physical address
 in settings.
+
+`ListBroadcastRecipients` requires `type` (`sent`, `delivered`, `delivery_delayed`, `opened`, `clicked`,
+`bounced`, `complained`, `unsubscribed`, `suppressed`, `failed` or `canceled`). `ListBroadcastRecipientsParams`
+adds `Email`, `BounceType` (with `bounced` only) and `Url` (with `clicked` only) to the paging fields.
+
+To switch a template-based draft to inline content, clear `TemplateId` in the same update that sets
+`Html` (the API rejects a draft with both). Clear `Html`, `Text` and `PreviewText` to go the other way.
 
 ```csharp
 MarketingObjectResponse draft = marketing.CreateBroadcast(new BroadcastRequest
@@ -482,16 +523,19 @@ var entries = marketing.ListAuditLog(new ListAuditLogParams
 | Method | HTTP | Returns |
 |---|---|---|
 | `GetSettings()` | `GET /settings` | `MarketingSettings` |
-| `UpdateSettings(MarketingSettings)` | `PATCH /settings` | `MarketingSettings` |
+| `UpdateSettings(UpdateSettingsRequest)` | `PATCH /settings` | `MarketingSettings` |
 
-Only the sections and fields you set are sent. `UnsubscribePage.LogoUrl` is read-only and is never sent.
-The unsubscribe page logo upload (`PUT`/`DELETE /settings/unsubscribe_page/logo`) is not available yet,
-so the SDK doesn't wrap it.
+`UpdateSettingsRequest` has the sections `Business` (`UpdateBusinessSettings`), `Sending`
+(`UpdateSendingSettings`), `UnsubscribePage` (`UpdateUnsubscribePageSettings`) and `AutoPause`
+(`UpdateAutoPauseSettings`). Only the sections and fields you set are sent, and setting a field to `null`
+clears it. The read-only `logo_url` has no field here, so it is never sent. The unsubscribe page logo
+upload (`PUT`/`DELETE /settings/unsubscribe_page/logo`) is not available yet, so the SDK doesn't wrap it.
 
 ```csharp
-marketing.UpdateSettings(new MarketingSettings
+marketing.UpdateSettings(new UpdateSettingsRequest
 {
-    Business = new BusinessSettings { CompanyName = "Acme", PhysicalAddress = "1 Main St, Springfield, CA 90000" }
+    Business = new UpdateBusinessSettings { CompanyName = "Acme", PhysicalAddress = "1 Main St, Springfield, CA 90000" },
+    UnsubscribePage = new UpdateUnsubscribePageSettings { PrimaryColor = null }
 });
 ```
 
@@ -1143,12 +1187,15 @@ webhooks.DeleteWebhookEndpoint(id);
 
 ## Error Handling
 
-Every management method throws `PauboxApiException` on a non-2xx HTTP response. When the body is the
-Email API's `{"statusCode", "name", "message"}` envelope (as from `MarketingLibrary`), `Name` holds its
-`name`; otherwise `Name` is `null`. The exception's
-`Message` property carries only `{verb} {endpoint} -> {status}` — the raw response body is on
-the `Body` property so structured loggers (Sentry, Application Insights, most .NET logging
-sinks) that record `Exception.Message` by default don't pick up submitter-supplied content.
+Every management method throws `PauboxApiException` on a non-2xx HTTP response. `Name`, `Detail` and
+`ErrorCode` come from the body: from the `{"statusCode", "name", "message"}` envelope, or from the first
+entry of an `{"errors": [{"code", "title", "details"}]}` body (see the Marketing section above); they are
+`null` for other bodies. The exception's `Message` property carries only `{verb} {path} -> {status}`,
+with the query string dropped and every id, email or other variable path segment replaced by `:id`
+(for example `DELETE contacts/:id/segments/:id -> 404`). The raw response body is on the `Body` property
+and the full request path, including ids, emails and query, is on `Endpoint`, so structured loggers
+(Sentry, Application Insights, most .NET logging sinks) that record `Exception.Message` by default don't
+pick up submitter-supplied content or contact emails.
 
 ```csharp
 try
@@ -1157,8 +1204,8 @@ try
 }
 catch (PauboxApiException ex)
 {
-    // ex.StatusCode, ex.Verb, ex.Endpoint are always safe to log
-    logger.LogWarning("Forms API {Status}: {Verb} {Endpoint}", ex.StatusCode, ex.Verb, ex.Endpoint);
+    // ex.Message, ex.StatusCode and ex.Verb are safe to log; ex.Endpoint can contain emails and ids
+    logger.LogWarning("Forms API error: {Message}", ex.Message);
 
     // ex.Body carries the raw response — opt in when you know the endpoint's contract
     if (ex.StatusCode == 404) { /* handle */ }
