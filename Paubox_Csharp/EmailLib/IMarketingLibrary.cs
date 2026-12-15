@@ -67,7 +67,7 @@ namespace Paubox
         MarketingList<TestSendResult> TestBroadcast(string id, TestBroadcastRequest request);
         MarketingStatusResponse SendBroadcast(string id, SendBroadcastRequest request = null);
         MarketingStatusResponse CancelBroadcast(string id);
-        MarketingList<BroadcastRecipient> ListBroadcastRecipients(string id, ListBroadcastRecipientsParams parameters = null);
+        MarketingList<BroadcastRecipient> ListBroadcastRecipients(string id, string type, ListBroadcastRecipientsParams parameters = null);
         MarketingList<ClickedLink> ListBroadcastClickedLinks(string id, MarketingListParams parameters = null);
 
         MarketingList<Automation> ListAutomations(ListAutomationsParams parameters = null);
@@ -88,7 +88,7 @@ namespace Paubox
         MarketingList<AuditEntry> ListAuditLog(ListAuditLogParams parameters = null);
 
         MarketingSettings GetSettings();
-        MarketingSettings UpdateSettings(MarketingSettings settings);
+        MarketingSettings UpdateSettings(UpdateSettingsRequest request);
 
         MarketingList<Template> ListTemplates(ListTemplatesParams parameters = null);
         Template CreateTemplate(TemplateRequest request);

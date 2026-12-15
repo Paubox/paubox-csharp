@@ -1,9 +1,67 @@
+using System;
 using System.Collections.Generic;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
 namespace Paubox
 {
+    [JsonConverter(typeof(OptionalJsonConverter))]
+    public readonly struct Optional<T> : IOptional
+    {
+        public Optional(T value)
+        {
+            Value = value;
+            IsSet = true;
+        }
+
+        public bool IsSet { get; }
+
+        public T Value { get; }
+
+        object IOptional.Value => Value;
+
+        public static implicit operator Optional<T>(T value)
+        {
+            return new Optional<T>(value);
+        }
+
+        public override string ToString()
+        {
+            if (!IsSet)
+                return "(unset)";
+            return Value == null ? "null" : Value.ToString();
+        }
+    }
+
+    internal interface IOptional
+    {
+        bool IsSet { get; }
+        object Value { get; }
+    }
+
+    internal sealed class OptionalJsonConverter : JsonConverter
+    {
+        public override bool CanConvert(Type objectType)
+        {
+            return objectType.IsGenericType && objectType.GetGenericTypeDefinition() == typeof(Optional<>);
+        }
+
+        public override void WriteJson(JsonWriter writer, object value, JsonSerializer serializer)
+        {
+            var optional = (IOptional)value;
+            if (!optional.IsSet || optional.Value == null)
+                writer.WriteNull();
+            else
+                serializer.Serialize(writer, optional.Value);
+        }
+
+        public override object ReadJson(JsonReader reader, Type objectType, object existingValue, JsonSerializer serializer)
+        {
+            object inner = serializer.Deserialize(reader, objectType.GetGenericArguments()[0]);
+            return Activator.CreateInstance(objectType, new[] { inner });
+        }
+    }
+
     public class MarketingList<T>
     {
         [JsonProperty("object")]
@@ -149,7 +207,6 @@ namespace Paubox
 
     public class ListBroadcastRecipientsParams : MarketingListParams
     {
-        public string Type { get; set; }
         public string Email { get; set; }
         public string BounceType { get; set; }
         public string Url { get; set; }
@@ -157,7 +214,6 @@ namespace Paubox
         internal override void AddQuery(List<KeyValuePair<string, string>> query)
         {
             base.AddQuery(query);
-            MarketingQuery.Add(query, "type", Type);
             MarketingQuery.Add(query, "email", Email);
             MarketingQuery.Add(query, "bounce_type", BounceType);
             MarketingQuery.Add(query, "url", Url);
@@ -402,11 +458,11 @@ namespace Paubox
 
     public class UpdateContactRequest
     {
-        [JsonProperty("first_name", NullValueHandling = NullValueHandling.Ignore)]
-        public string FirstName { get; set; }
+        [JsonProperty("first_name", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> FirstName { get; set; }
 
-        [JsonProperty("last_name", NullValueHandling = NullValueHandling.Ignore)]
-        public string LastName { get; set; }
+        [JsonProperty("last_name", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> LastName { get; set; }
 
         [JsonProperty("unsubscribed", NullValueHandling = NullValueHandling.Ignore)]
         public bool? Unsubscribed { get; set; }
@@ -567,11 +623,11 @@ namespace Paubox
 
     public class UpdateContactPropertyRequest
     {
-        [JsonProperty("label", NullValueHandling = NullValueHandling.Ignore)]
-        public string Label { get; set; }
+        [JsonProperty("label", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Label { get; set; }
 
-        [JsonProperty("fallback_value", NullValueHandling = NullValueHandling.Ignore)]
-        public object FallbackValue { get; set; }
+        [JsonProperty("fallback_value", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<object> FallbackValue { get; set; }
     }
 
     public class ContactImport
@@ -777,8 +833,8 @@ namespace Paubox
         [JsonProperty("name", NullValueHandling = NullValueHandling.Ignore)]
         public string Name { get; set; }
 
-        [JsonProperty("filter", NullValueHandling = NullValueHandling.Ignore)]
-        public object Filter { get; set; }
+        [JsonProperty("filter", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<object> Filter { get; set; }
     }
 
     public class SegmentPreview
@@ -864,8 +920,8 @@ namespace Paubox
         [JsonProperty("name", NullValueHandling = NullValueHandling.Ignore)]
         public string Name { get; set; }
 
-        [JsonProperty("description", NullValueHandling = NullValueHandling.Ignore)]
-        public string Description { get; set; }
+        [JsonProperty("description", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Description { get; set; }
 
         [JsonProperty("visibility", NullValueHandling = NullValueHandling.Ignore)]
         public string Visibility { get; set; }
@@ -1020,14 +1076,14 @@ namespace Paubox
 
     public class BroadcastRequest
     {
-        [JsonProperty("name", NullValueHandling = NullValueHandling.Ignore)]
-        public string Name { get; set; }
+        [JsonProperty("name", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Name { get; set; }
 
         [JsonProperty("segment_id", NullValueHandling = NullValueHandling.Ignore)]
         public string SegmentId { get; set; }
 
-        [JsonProperty("topic_id", NullValueHandling = NullValueHandling.Ignore)]
-        public string TopicId { get; set; }
+        [JsonProperty("topic_id", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> TopicId { get; set; }
 
         [JsonProperty("from", NullValueHandling = NullValueHandling.Ignore)]
         public string From { get; set; }
@@ -1038,20 +1094,20 @@ namespace Paubox
         [JsonProperty("subject", NullValueHandling = NullValueHandling.Ignore)]
         public string Subject { get; set; }
 
-        [JsonProperty("preview_text", NullValueHandling = NullValueHandling.Ignore)]
-        public string PreviewText { get; set; }
+        [JsonProperty("preview_text", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> PreviewText { get; set; }
 
-        [JsonProperty("html", NullValueHandling = NullValueHandling.Ignore)]
-        public string Html { get; set; }
+        [JsonProperty("html", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Html { get; set; }
 
-        [JsonProperty("text", NullValueHandling = NullValueHandling.Ignore)]
-        public string Text { get; set; }
+        [JsonProperty("text", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Text { get; set; }
 
-        [JsonProperty("template_id", NullValueHandling = NullValueHandling.Ignore)]
-        public string TemplateId { get; set; }
+        [JsonProperty("template_id", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> TemplateId { get; set; }
 
-        [JsonProperty("brand_id", NullValueHandling = NullValueHandling.Ignore)]
-        public string BrandId { get; set; }
+        [JsonProperty("brand_id", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> BrandId { get; set; }
     }
 
     public class NamedRef
@@ -1522,6 +1578,69 @@ namespace Paubox
         public double? ComplaintRate { get; set; }
     }
 
+    public class UpdateSettingsRequest
+    {
+        [JsonProperty("business", NullValueHandling = NullValueHandling.Ignore)]
+        public UpdateBusinessSettings Business { get; set; }
+
+        [JsonProperty("sending", NullValueHandling = NullValueHandling.Ignore)]
+        public UpdateSendingSettings Sending { get; set; }
+
+        [JsonProperty("unsubscribe_page", NullValueHandling = NullValueHandling.Ignore)]
+        public UpdateUnsubscribePageSettings UnsubscribePage { get; set; }
+
+        [JsonProperty("auto_pause", NullValueHandling = NullValueHandling.Ignore)]
+        public UpdateAutoPauseSettings AutoPause { get; set; }
+    }
+
+    public class UpdateBusinessSettings
+    {
+        [JsonProperty("company_name", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> CompanyName { get; set; }
+
+        [JsonProperty("physical_address", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> PhysicalAddress { get; set; }
+    }
+
+    public class UpdateSendingSettings
+    {
+        [JsonProperty("default_from", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> DefaultFrom { get; set; }
+
+        [JsonProperty("default_reply_to", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> DefaultReplyTo { get; set; }
+    }
+
+    public class UpdateUnsubscribePageSettings
+    {
+        [JsonProperty("primary_color", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> PrimaryColor { get; set; }
+
+        [JsonProperty("text_color", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> TextColor { get; set; }
+
+        [JsonProperty("background_color", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> BackgroundColor { get; set; }
+
+        [JsonProperty("title", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Title { get; set; }
+
+        [JsonProperty("description", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Description { get; set; }
+    }
+
+    public class UpdateAutoPauseSettings
+    {
+        [JsonProperty("enabled", NullValueHandling = NullValueHandling.Ignore)]
+        public bool? Enabled { get; set; }
+
+        [JsonProperty("bounce_rate", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<double?> BounceRate { get; set; }
+
+        [JsonProperty("complaint_rate", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<double?> ComplaintRate { get; set; }
+    }
+
     public class Template
     {
         [JsonProperty("object")]
@@ -1605,26 +1724,26 @@ namespace Paubox
         [JsonProperty("name", NullValueHandling = NullValueHandling.Ignore)]
         public string Name { get; set; }
 
-        [JsonProperty("alias", NullValueHandling = NullValueHandling.Ignore)]
-        public string Alias { get; set; }
+        [JsonProperty("alias", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Alias { get; set; }
 
-        [JsonProperty("subject", NullValueHandling = NullValueHandling.Ignore)]
-        public string Subject { get; set; }
+        [JsonProperty("subject", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Subject { get; set; }
 
-        [JsonProperty("from", NullValueHandling = NullValueHandling.Ignore)]
-        public string From { get; set; }
+        [JsonProperty("from", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> From { get; set; }
 
-        [JsonProperty("reply_to", NullValueHandling = NullValueHandling.Ignore)]
-        public string ReplyTo { get; set; }
+        [JsonProperty("reply_to", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> ReplyTo { get; set; }
 
         [JsonProperty("html", NullValueHandling = NullValueHandling.Ignore)]
         public string Html { get; set; }
 
-        [JsonProperty("text", NullValueHandling = NullValueHandling.Ignore)]
-        public string Text { get; set; }
+        [JsonProperty("text", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> Text { get; set; }
 
-        [JsonProperty("preview_text", NullValueHandling = NullValueHandling.Ignore)]
-        public string PreviewText { get; set; }
+        [JsonProperty("preview_text", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> PreviewText { get; set; }
 
         [JsonProperty("editor_json", NullValueHandling = NullValueHandling.Ignore)]
         public object EditorJson { get; set; }
@@ -1632,8 +1751,8 @@ namespace Paubox
         [JsonProperty("variables", NullValueHandling = NullValueHandling.Ignore)]
         public List<TemplateVariable> Variables { get; set; }
 
-        [JsonProperty("folder_id", NullValueHandling = NullValueHandling.Ignore)]
-        public string FolderId { get; set; }
+        [JsonProperty("folder_id", DefaultValueHandling = DefaultValueHandling.Ignore)]
+        public Optional<string> FolderId { get; set; }
     }
 
     public class RenderTemplateRequest

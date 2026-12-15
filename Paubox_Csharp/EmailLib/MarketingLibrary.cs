@@ -379,10 +379,15 @@ namespace Paubox
             return Send<MarketingStatusResponse>("POST", "broadcasts/" + Uuid(id, nameof(id)) + "/cancel", null);
         }
 
-        public MarketingList<BroadcastRecipient> ListBroadcastRecipients(string id, ListBroadcastRecipientsParams parameters = null)
+        public MarketingList<BroadcastRecipient> ListBroadcastRecipients(string id, string type, ListBroadcastRecipientsParams parameters = null)
         {
             string path = "broadcasts/" + Uuid(id, nameof(id)) + "/recipients";
-            return Get<MarketingList<BroadcastRecipient>>(WithQuery(path, q => parameters?.AddQuery(q)));
+            RequireText(type, nameof(type));
+            return Get<MarketingList<BroadcastRecipient>>(WithQuery(path, q =>
+            {
+                q.Add(new KeyValuePair<string, string>("type", type));
+                parameters?.AddQuery(q);
+            }));
         }
 
         public MarketingList<ClickedLink> ListBroadcastClickedLinks(string id, MarketingListParams parameters = null)
@@ -473,24 +478,10 @@ namespace Paubox
             return Get<MarketingSettings>("settings");
         }
 
-        public MarketingSettings UpdateSettings(MarketingSettings settings)
+        public MarketingSettings UpdateSettings(UpdateSettingsRequest request)
         {
-            Require(settings, nameof(settings));
-            var body = new MarketingSettings
-            {
-                Business = settings.Business,
-                Sending = settings.Sending,
-                UnsubscribePage = settings.UnsubscribePage == null ? null : new UnsubscribePageSettings
-                {
-                    PrimaryColor = settings.UnsubscribePage.PrimaryColor,
-                    TextColor = settings.UnsubscribePage.TextColor,
-                    BackgroundColor = settings.UnsubscribePage.BackgroundColor,
-                    Title = settings.UnsubscribePage.Title,
-                    Description = settings.UnsubscribePage.Description
-                },
-                AutoPause = settings.AutoPause
-            };
-            return Send<MarketingSettings>("PATCH", "settings", body);
+            Require(request, nameof(request));
+            return Send<MarketingSettings>("PATCH", "settings", request);
         }
 
         public MarketingList<Template> ListTemplates(ListTemplatesParams parameters = null)

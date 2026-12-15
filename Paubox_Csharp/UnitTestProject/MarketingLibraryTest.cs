@@ -172,4 +172,80 @@ public class MarketingLibraryTest
         _marketing.ListExports(new MarketingListParams());
         Assert.AreEqual("exports", _uri);
     }
+
+    [Test]
+    public void TestOptionalDistinguishesUnsetNullAndValue()
+    {
+        Optional<string> unset = default;
+        Optional<string> cleared = null;
+        Optional<string> value = "x";
+
+        Assert.IsFalse(unset.IsSet);
+        Assert.IsTrue(cleared.IsSet);
+        Assert.IsNull(cleared.Value);
+        Assert.IsTrue(value.IsSet);
+        Assert.AreEqual("x", value.Value);
+    }
+
+    [Test]
+    public void TestOptionalSerializesOnlyWhenSet()
+    {
+        Assert.AreEqual("{}", Newtonsoft.Json.JsonConvert.SerializeObject(new UpdateTopicRequest()));
+        Assert.AreEqual(@"{""description"":null}", Newtonsoft.Json.JsonConvert.SerializeObject(new UpdateTopicRequest { Description = null }));
+        Assert.AreEqual(@"{""description"":""d""}", Newtonsoft.Json.JsonConvert.SerializeObject(new UpdateTopicRequest { Description = "d" }));
+    }
+
+    [Test]
+    public void TestOptionalDeserializesUnsetNullAndValue()
+    {
+        var parsed = Newtonsoft.Json.JsonConvert.DeserializeObject<UpdateContactRequest>(@"{""first_name"":null,""last_name"":""Doe""}");
+        var empty = Newtonsoft.Json.JsonConvert.DeserializeObject<UpdateContactRequest>("{}");
+
+        Assert.IsTrue(parsed.FirstName.IsSet);
+        Assert.IsNull(parsed.FirstName.Value);
+        Assert.AreEqual("Doe", parsed.LastName.Value);
+        Assert.IsFalse(empty.FirstName.IsSet);
+    }
+
+    [Test]
+    public void TestEveryFreeFormPathValueRejectsDotSegments()
+    {
+        foreach (string bad in new[] { ".", "..", "", " " })
+        {
+            Assert.Throws<ArgumentException>(() => _marketing.RemoveContactFromSegment(bad, Id), bad);
+            Assert.Throws<ArgumentException>(() => _marketing.UnlinkSegmentForm(Id, bad), bad);
+            Assert.Throws<ArgumentException>(() => _marketing.DeleteEvent(bad), bad);
+            Assert.Throws<ArgumentException>(() => _marketing.UpdateTemplate(bad, new TemplateRequest()), bad);
+            Assert.Throws<ArgumentException>(() => _marketing.DeleteSuppression(bad), bad);
+        }
+        AssertNoCall();
+    }
+
+    [Test]
+    public void TestSpacesInPathValuesArePercentEncoded()
+    {
+        Respond(Obj("event", Id));
+
+        _marketing.GetEvent("plan upgraded");
+
+        AssertCall("GET", "events/plan%20upgraded");
+    }
+
+    [Test]
+    public void TestApiErrorsArrayIsMappedForTemplateAuthFailures()
+    {
+        string errorBody = @"{""errors"":[{""code"":401,""details"":""Access token is missing or does not match endpoint username"",""title"":""Invalid Access Token""}]}";
+        _mockApiHelper
+            .Setup(x => x.CallToAPI(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(),
+                                    It.IsAny<string>(), It.IsAny<string>()))
+            .Throws(new PauboxApiException(401, "GET", "templates/welcome%20email", errorBody));
+
+        var ex = Assert.Throws<PauboxApiException>(() => _marketing.GetTemplate("welcome email"));
+
+        Assert.AreEqual(401, ex.StatusCode);
+        Assert.AreEqual("Invalid Access Token", ex.Name);
+        Assert.AreEqual("Access token is missing or does not match endpoint username", ex.Detail);
+        Assert.AreEqual("401", ex.ErrorCode);
+        Assert.AreEqual("GET templates/:id -> 401", ex.Message);
+    }
 }

@@ -153,6 +153,26 @@ public class MarketingContactPropertiesTest
     }
 
     [Test]
+    public void TestUpdateContactPropertyClearsLabelAndFallback()
+    {
+        Respond(Obj("contact_property", Id));
+
+        _marketing.UpdateContactProperty(Id, new UpdateContactPropertyRequest { Label = null, FallbackValue = null });
+
+        Assert.AreEqual(@"{""label"":null,""fallback_value"":null}", _body);
+    }
+
+    [Test]
+    public void TestUpdateContactPropertySendsATypedFallback()
+    {
+        Respond(Obj("contact_property", Id));
+
+        _marketing.UpdateContactProperty(Id, new UpdateContactPropertyRequest { FallbackValue = 5 });
+
+        Assert.AreEqual(@"{""fallback_value"":5}", _body);
+    }
+
+    [Test]
     public void TestDeleteContactProperty()
     {
         Respond(Deleted("contact_property", Id));

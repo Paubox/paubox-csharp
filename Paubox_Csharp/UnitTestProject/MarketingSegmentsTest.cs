@@ -201,6 +201,16 @@ public class MarketingSegmentsTest
     }
 
     [Test]
+    public void TestUpdateSegmentClearsTheFilter()
+    {
+        Respond(Obj("segment", Id));
+
+        _marketing.UpdateSegment(Id, new SegmentRequest { Filter = null });
+
+        Assert.AreEqual(@"{""filter"":null}", _body);
+    }
+
+    [Test]
     public void TestDeleteSegment()
     {
         Respond(Deleted("segment", Id));

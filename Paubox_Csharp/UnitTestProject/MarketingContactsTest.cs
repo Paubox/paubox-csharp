@@ -233,6 +233,16 @@ public class MarketingContactsTest
     }
 
     [Test]
+    public void TestUpdateContactClearsNames()
+    {
+        Respond(Obj("contact", Id));
+
+        _marketing.UpdateContact(Id, new UpdateContactRequest { FirstName = null, LastName = "Doe" });
+
+        Assert.AreEqual(@"{""first_name"":null,""last_name"":""Doe""}", _body);
+    }
+
+    [Test]
     public void TestDeleteContactReturnsTheDeleteEnvelope()
     {
         Respond(@"{""object"":""contact"",""id"":""" + Id + @""",""deleted"":true,""restorable_until"":""2027-01-14T08:00:00Z""}");

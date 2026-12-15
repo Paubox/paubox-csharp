@@ -154,6 +154,25 @@ public class MarketingTemplatesTest
     }
 
     [Test]
+    public void TestUpdateTemplateRemovesItFromItsFolderAndClearsFields()
+    {
+        Respond(TemplateJson());
+
+        _marketing.UpdateTemplate(Id, new TemplateRequest
+        {
+            Alias = null,
+            Subject = null,
+            From = null,
+            ReplyTo = null,
+            Text = null,
+            PreviewText = null,
+            FolderId = null
+        });
+
+        Assert.AreEqual(@"{""alias"":null,""subject"":null,""from"":null,""reply_to"":null,""text"":null,""preview_text"":null,""folder_id"":null}", _body);
+    }
+
+    [Test]
     public void TestDeleteTemplate()
     {
         Respond(Deleted("template", Id));

@@ -139,6 +139,16 @@ public class MarketingTopicsTest
     }
 
     [Test]
+    public void TestUpdateTopicClearsTheDescription()
+    {
+        Respond(Obj("topic", Id));
+
+        _marketing.UpdateTopic(Id, new UpdateTopicRequest { Description = null });
+
+        Assert.AreEqual(@"{""description"":null}", _body);
+    }
+
+    [Test]
     public void TestDeleteTopic()
     {
         Respond(Deleted("topic", Id));

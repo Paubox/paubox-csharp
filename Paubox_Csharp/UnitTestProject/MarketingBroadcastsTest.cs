@@ -183,6 +183,62 @@ public class MarketingBroadcastsTest
     }
 
     [Test]
+    public void TestUpdateBroadcastSwitchesATemplateDraftToInlineHtml()
+    {
+        Respond(Obj("broadcast", Id));
+
+        _marketing.UpdateBroadcast(Id, new BroadcastRequest { TemplateId = null, Html = "<p>Hi</p>", Text = "Hi" });
+
+        AssertCall("PATCH", "broadcasts/" + Id);
+        Assert.AreEqual(@"{""html"":""<p>Hi</p>"",""text"":""Hi"",""template_id"":null}", _body);
+    }
+
+    [Test]
+    public void TestUpdateBroadcastSwitchesInlineHtmlToATemplate()
+    {
+        Respond(Obj("broadcast", Id));
+
+        _marketing.UpdateBroadcast(Id, new BroadcastRequest
+        {
+            Html = null,
+            Text = null,
+            PreviewText = null,
+            TemplateId = OtherId
+        });
+
+        Assert.AreEqual(@"{""preview_text"":null,""html"":null,""text"":null,""template_id"":""" + OtherId + @"""}", _body);
+    }
+
+    [Test]
+    public void TestUpdateBroadcastClearsEveryNullableField()
+    {
+        Respond(Obj("broadcast", Id));
+
+        _marketing.UpdateBroadcast(Id, new BroadcastRequest
+        {
+            Name = null,
+            TopicId = null,
+            PreviewText = null,
+            Html = null,
+            Text = null,
+            TemplateId = null,
+            BrandId = null
+        });
+
+        Assert.AreEqual(@"{""name"":null,""topic_id"":null,""preview_text"":null,""html"":null,""text"":null,""template_id"":null,""brand_id"":null}", _body);
+    }
+
+    [Test]
+    public void TestCreateBroadcastOmitsUnsetFields()
+    {
+        Respond(Obj("broadcast", Id));
+
+        _marketing.CreateBroadcast(new BroadcastRequest { SegmentId = OtherId, From = "news@example.com", Subject = "Hi" });
+
+        Assert.AreEqual(@"{""segment_id"":""" + OtherId + @""",""from"":""news@example.com"",""subject"":""Hi""}", _body);
+    }
+
+    [Test]
     public void TestDeleteBroadcast()
     {
         Respond(Deleted("broadcast", Id));
@@ -302,14 +358,31 @@ public class MarketingBroadcastsTest
         Respond(ListOf(@"{""id"":""r1"",""contact_id"":""" + OtherId + @""",""email"":""jane@example.com"",""count"":2,
             ""bounce_type"":null,""clicked_links"":[{""url"":""https://example.com"",""clicks"":2}],""first_occurred_at"":""2026-12-15T08:00:00Z""}"));
 
-        MarketingList<BroadcastRecipient> result = _marketing.ListBroadcastRecipients(Id, new ListBroadcastRecipientsParams
+        MarketingList<BroadcastRecipient> result = _marketing.ListBroadcastRecipients(Id, "clicked", new ListBroadcastRecipientsParams
         {
-            Type = "clicked",
             Url = "https://example.com/a?b=c"
         });
 
         AssertCall("GET", "broadcasts/" + Id + "/recipients?type=clicked&url=https%3A%2F%2Fexample.com%2Fa%3Fb%3Dc");
         Assert.AreEqual(2, result.Data[0].ClickedLinks[0].Clicks);
+    }
+
+    [Test]
+    public void TestListBroadcastRecipientsSendsTypeWithPaging()
+    {
+        Respond(ListOf(""));
+
+        _marketing.ListBroadcastRecipients(Id, "bounced", new ListBroadcastRecipientsParams { Limit = 10, After = "r1", BounceType = "permanent" });
+
+        AssertCall("GET", "broadcasts/" + Id + "/recipients?type=bounced&limit=10&after=r1&bounce_type=permanent");
+    }
+
+    [Test]
+    public void TestListBroadcastRecipientsRequiresType()
+    {
+        Assert.Throws<ArgumentException>(() => _marketing.ListBroadcastRecipients(Id, null));
+        Assert.Throws<ArgumentException>(() => _marketing.ListBroadcastRecipients(Id, " "));
+        AssertNoCall();
     }
 
     [Test]

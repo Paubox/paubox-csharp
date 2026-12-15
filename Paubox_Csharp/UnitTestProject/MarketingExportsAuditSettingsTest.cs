@@ -179,9 +179,9 @@ public class MarketingExportsAuditSettingsTest
     {
         Respond(SettingsJson());
 
-        MarketingSettings result = _marketing.UpdateSettings(new MarketingSettings
+        MarketingSettings result = _marketing.UpdateSettings(new UpdateSettingsRequest
         {
-            Business = new BusinessSettings { CompanyName = "Acme", PhysicalAddress = "1 Main St" }
+            Business = new UpdateBusinessSettings { CompanyName = "Acme", PhysicalAddress = "1 Main St" }
         });
 
         AssertCall("PATCH", "settings");
@@ -190,18 +190,25 @@ public class MarketingExportsAuditSettingsTest
     }
 
     [Test]
-    public void TestUpdateSettingsNeverSendsLogoUrl()
+    public void TestUpdateSettingsClearsNullableFields()
     {
         Respond(SettingsJson());
 
-        _marketing.UpdateSettings(new MarketingSettings
+        _marketing.UpdateSettings(new UpdateSettingsRequest
         {
-            Object = "settings",
-            UpdatedAt = "2026-12-15T08:00:00Z",
-            UnsubscribePage = new UnsubscribePageSettings { LogoUrl = "https://cdn.example.com/logo.png", Title = "Bye" },
-            AutoPause = new AutoPauseSettings { Enabled = false }
+            Sending = new UpdateSendingSettings { DefaultReplyTo = null },
+            UnsubscribePage = new UpdateUnsubscribePageSettings { PrimaryColor = null, Title = "Bye" },
+            AutoPause = new UpdateAutoPauseSettings { Enabled = false, BounceRate = null, ComplaintRate = 0.5 }
         });
 
-        Assert.AreEqual(@"{""unsubscribe_page"":{""title"":""Bye""},""auto_pause"":{""enabled"":false}}", _body);
+        Assert.AreEqual(@"{""sending"":{""default_reply_to"":null},""unsubscribe_page"":{""primary_color"":null,""title"":""Bye""},"
+            + @"""auto_pause"":{""enabled"":false,""bounce_rate"":null,""complaint_rate"":0.5}}", _body);
+    }
+
+    [Test]
+    public void TestUpdateSettingsRequiresARequest()
+    {
+        Assert.Throws<ArgumentNullException>(() => _marketing.UpdateSettings(null));
+        AssertNoCall();
     }
 }
