@@ -9,7 +9,8 @@ opens.
 
 The Paubox Forms API allows your application to retrieve form definitions and submit form responses.
 
-The API wrapper allows you to construct and send messages, and interact with Paubox Forms.
+The API wrapper allows you to construct and send messages, manage marketing contacts, segments, broadcasts and
+automations through the Email API, and interact with Paubox Forms.
 
 - [Installation](#installation)
   - [Getting Paubox API Credentials](#getting-paubox-api-credentials)
@@ -35,6 +36,12 @@ The API wrapper allows you to construct and send messages, and interact with Pau
     - [Get Dynamic Template](#get-dynamic-template)
     - [List Dynamic Templates](#list-dynamic-templates)
     - [Send a Dynamically Templated Message](#send-a-dynamically-templated-message)
+- [Marketing (Email API)](#marketing-email-api)
+  - [Initializing the MarketingLibrary](#initializing-the-marketinglibrary)
+  - [Contacts and segments](#contacts-and-segments)
+  - [Paging](#paging)
+  - [Broadcasts](#broadcasts)
+  - [Errors](#errors)
 - [Paubox Forms](#paubox-forms)
   - [Initializing the FormsLibrary](#initializing-the-formslibrary)
   - [Get Form](#get-form)
@@ -492,6 +499,104 @@ Then, call the `EmailLibrary.SendTemplatedMessage` method to send the message:
 SendTemplatedMessageResponse response = paubox.SendTemplatedMessage(message);
 ```
 
+## Marketing (Email API)
+
+Contacts, segments, topics, events, broadcasts, automations, imports, exports, the audit log,
+settings, templates and suppressions are part of the Paubox Email API. `MarketingLibrary` wraps them,
+using the same base URL (`https://api.paubox.com/v1/email/`) and the same API key as `EmailLibrary`.
+A key with the `email_api` or `marketing` scope works.
+
+See [api.md](api.md#email-api-marketing) for every method, its HTTP route and its types.
+
+### Initializing the MarketingLibrary
+
+```csharp
+var marketing = new MarketingLibrary("your-api-key");
+
+// Or read APIKey from IConfiguration, like EmailLibrary
+var marketing = new MarketingLibrary(Configuration);
+```
+
+### Contacts and segments
+
+```csharp
+marketing.CreateContact(new CreateContactRequest
+{
+    Email = "jane@example.com",
+    FirstName = "Jane",
+    Properties = new Dictionary<string, object> { ["plan"] = "pro" }
+});
+
+Contact jane = marketing.GetContact("jane@example.com");
+
+CreateSegmentResponse segment = marketing.CreateSegment(new SegmentRequest
+{
+    Name = "Pro plan",
+    Filter = new { type = "rule", field = "contact.properties.plan", @operator = "eq", value = "pro" }
+});
+```
+
+### Paging
+
+Lists return `MarketingList<T>` with `HasMore` and `Data`. Pass `Limit` (1-100) and the last id you
+have as `After` to get the next page, or the first id as `Before` for the previous one.
+
+```csharp
+MarketingList<Contact> page = marketing.ListContacts(new ListContactsParams { Limit = 100 });
+if (page.HasMore)
+{
+    page = marketing.ListContacts(new ListContactsParams { Limit = 100, After = page.Data[page.Data.Count - 1].Id });
+}
+```
+
+### Broadcasts
+
+```csharp
+MarketingObjectResponse draft = marketing.CreateBroadcast(new BroadcastRequest
+{
+    Name = "October update",
+    SegmentId = segment.Id,
+    From = "news@example.com",
+    Subject = "What is new in October",
+    Html = "<p>Hi {{contact.first_name}}</p><p><a href=\"{{{unsubscribe_url}}}\">Unsubscribe</a></p>"
+});
+
+BroadcastAudience audience = marketing.GetBroadcastAudience(draft.Id);
+marketing.SendBroadcast(draft.Id, new SendBroadcastRequest { ExpectedRecipientsCount = audience.RecipientsCount });
+```
+
+### Clearing fields on update
+
+Fields the API lets you clear are typed `Optional<T>`. Leave one unassigned and it isn't sent; assign
+`null` and an explicit JSON `null` is sent, which clears it. For example, to switch a template-based
+draft to inline HTML:
+
+```csharp
+marketing.UpdateBroadcast(draft.Id, new BroadcastRequest { TemplateId = null, Html = "<p>Hi</p>" });
+```
+
+See [api.md](api.md#conventions) for the full list of clearable fields.
+
+### Errors
+
+Non-2xx responses throw `PauboxApiException`, and `Body` keeps the raw response. For the
+`{"statusCode", "name", "message"}` body, `Name` is the API's error name (`not_found`, `conflict`,
+`validation_error`, ...) and `Detail` is its message. Auth failures from `/templates`,
+`/template-folders` and `/suppressions` use `{"errors": [{"code", "title", "details"}]}` instead; then
+`Name` is `title`, `Detail` is `details` and `ErrorCode` is `code`. `Message` never contains ids, emails
+or query strings.
+
+```csharp
+try
+{
+    marketing.GetContact("nobody@example.com");
+}
+catch (PauboxApiException ex) when (ex.Name == "not_found")
+{
+    Console.WriteLine("No such contact");
+}
+```
+
 ## Paubox Forms
 
 The Paubox Forms integration provides two public endpoints for retrieving form definitions and
@@ -746,8 +851,9 @@ File.WriteAllBytes("submission.pdf", pdf);
 #### Error handling
 
 Every management method throws `PauboxApiException` on a non-2xx response. The exception's
-`Message` property carries only `{verb} {endpoint} -> {status}` — the raw response body is on
-the `Body` property so structured loggers don't pick it up by default (submission responses
+`Message` property carries only `{verb} {path} -> {status}`, with ids replaced by `:id` and the
+query string dropped — the raw response body is on the `Body` property and the full request path
+on `Endpoint`, so structured loggers don't pick them up by default (submission responses
 can carry submitter-supplied content).
 
 ```csharp
@@ -757,7 +863,7 @@ try
 }
 catch (PauboxApiException ex)
 {
-    Console.WriteLine($"HTTP {ex.StatusCode}: {ex.Verb} {ex.Endpoint}");
+    Console.WriteLine(ex.Message);
     // ex.Body is the raw response — opt in when you know the endpoint's contract
 }
 ```

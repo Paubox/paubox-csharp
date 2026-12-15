@@ -5,6 +5,9 @@
 - [Email API](#email-api)
   - [Authentication](#authentication)
   - [EmailLibrary Methods](#emaillibrary-methods)
+- [Email API: Marketing](#email-api-marketing)
+  - [Authentication (Marketing)](#authentication-marketing)
+  - [Conventions](#conventions)
 - [Forms API](#forms-api)
   - [Authentication (Forms)](#authentication-forms)
   - [FormsLibrary Methods (Public)](#formslibrary-methods-public)
@@ -132,6 +135,468 @@ Each `MessageDeliveries` entry:
 
 ---
 
+## Email API: Marketing
+
+Contacts, contact properties, imports, segments, topics, events, broadcasts, automations, exports,
+the audit log, settings, templates and suppressions are part of the Paubox Email API. `MarketingLibrary`
+wraps them.
+
+**Base URL:** `https://api.paubox.com/v1/email/` (the same as `EmailLibrary`)
+
+### Authentication (Marketing)
+
+The same Email API key and `Authorization: Token token={apiKey}` header as `EmailLibrary`. A key with
+the `email_api` or the `marketing` scope works; there is no separate key.
+
+```csharp
+var marketing = new MarketingLibrary(apiKey);
+
+// Or from IConfiguration, reading APIKey like EmailLibrary
+var marketing = new MarketingLibrary(configuration);
+```
+
+### Conventions
+
+- **Creates and updates** return `MarketingObjectResponse` (`Object`, `Id`), except where the API
+  returns the whole resource: `CreateTemplate`/`UpdateTemplate` return `Template`,
+  `CreateTemplateFolder`/`UpdateTemplateFolder` return `TemplateFolder`, `CreateSuppression` returns
+  `Suppression`, `CreateExport` returns `Export` (202, still processing), `CreateContactImport` and
+  `StartContactImport` return `ContactImport`, and `UpdateSettings` returns `MarketingSettings`.
+- **Deletes** return `MarketingDeletedResponse` (`Object`, `Id`, `Deleted == true`).
+- **Lists** return `MarketingList<T>` (`Object == "list"`, `HasMore`, `Data`), newest first. Page with
+  `MarketingListParams` (or a subclass that adds filters): `Limit` (1-100, default 20), `After` (the
+  last id you have, for the next page) or `Before` (the first id you have, for the previous page).
+  Sending both `After` and `Before` is a 422.
+- **Timestamps** are RFC 3339 strings, kept exactly as the API sends them. Ids are UUIDs.
+- **Polymorphic fields** (segment filters, automation steps, event schemas, event payloads,
+  template `editor_json`) are `object` on requests, so an anonymous object, a dictionary or a
+  `JObject` all work, and `JToken`/`JObject` on responses.
+- **Partial updates and clearing fields:** fields the API lets you clear are typed `Optional<T>`. A
+  property you never assign is not sent, so the server leaves it alone. Assigning `null` sends an
+  explicit JSON `null`, which clears the field; assigning a value sends that value. `IsSet` and `Value`
+  tell you which state an `Optional<T>` is in. Other request properties are plain types and are not
+  sent when `null`. The clearable fields are:
+  - `UpdateContactRequest`: `FirstName`, `LastName`
+  - `UpdateContactPropertyRequest`: `Label`, `FallbackValue`
+  - `SegmentRequest`: `Filter`
+  - `UpdateTopicRequest`: `Description`
+  - `BroadcastRequest`: `Name`, `TopicId`, `PreviewText`, `Html`, `Text`, `TemplateId`, `BrandId`
+  - `TemplateRequest`: `Alias`, `Subject`, `From`, `ReplyTo`, `Text`, `PreviewText`, `FolderId`
+  - `UpdateSettingsRequest`: every field of `Business`, `Sending` and `UnsubscribePage`, and
+    `AutoPause.BounceRate` / `AutoPause.ComplaintRate`
+- Ids that must be UUIDs are checked before any request (`ArgumentException`). Contacts can also be
+  addressed by email, events by name, templates by alias and suppressions by email; those values are
+  percent-encoded (a space becomes `%20`), and an empty value, `.` or `..` throws `ArgumentException`
+  before any request, so a value can never change which resource a request goes to.
+
+```csharp
+marketing.UpdateBroadcast(draftId, new BroadcastRequest
+{
+    TemplateId = null,
+    Html = "<p>Hi {{contact.first_name}}</p>",
+    Text = "Hi"
+});
+
+marketing.UpdateTemplate(templateId, new TemplateRequest { FolderId = null });
+```
+
+```csharp
+string after = null;
+do
+{
+    MarketingList<Contact> page = marketing.ListContacts(new ListContactsParams { Limit = 100, After = after });
+    foreach (Contact contact in page.Data) { /* ... */ }
+    after = page.HasMore ? page.Data[page.Data.Count - 1].Id : null;
+} while (after != null);
+```
+
+Errors throw `PauboxApiException`, which keeps the raw body on `Body`. The API answers in one of two
+formats, and the exception maps both:
+
+| Body | `Name` | `Detail` | `ErrorCode` |
+|---|---|---|---|
+| `{"statusCode":403,"name":"invalid_api_key","message":"API key is invalid"}` (marketing resources, and non-auth errors from templates and suppressions) | `name` | `message` | `null` |
+| `{"errors":[{"code":401,"title":"Invalid Access Token","details":"Access token is missing or does not match endpoint username"}]}` (auth failures, such as a bad key or an inactive account, from `/templates`, `/template-folders` and `/suppressions`) | `errors[0].title` | `errors[0].details` | `errors[0].code` |
+
+Switch on `StatusCode` and `Name` (for example `not_found`, `conflict`, `validation_error`); `Detail` is
+meant for people and can change.
+
+```csharp
+try
+{
+    marketing.CreateContact(new CreateContactRequest { Email = "jane@example.com" });
+}
+catch (PauboxApiException ex) when (ex.Name == "conflict")
+{
+    // A live contact with this email already exists
+}
+```
+
+### Contacts
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListContacts(ListContactsParams)` | `GET /contacts` | `MarketingList<Contact>` |
+| `CreateContact(CreateContactRequest)` | `POST /contacts` | `CreateContactResponse` |
+| `GetContact(string contact)` | `GET /contacts/{contact}` | `Contact` |
+| `UpdateContact(string contact, UpdateContactRequest)` | `PATCH /contacts/{contact}` | `MarketingObjectResponse` |
+| `DeleteContact(string contact)` | `DELETE /contacts/{contact}` | `DeleteContactResponse` |
+| `RestoreContact(string contact)` | `POST /contacts/{contact}/restore` | `MarketingObjectResponse` |
+| `ListContactSegments(string contact, MarketingListParams)` | `GET /contacts/{contact}/segments` | `MarketingList<ContactSegment>` |
+| `AddContactToSegment(string contact, string segmentId)` | `POST /contacts/{contact}/segments/{segment_id}` | `MarketingObjectResponse` |
+| `RemoveContactFromSegment(string contact, string segmentId)` | `DELETE /contacts/{contact}/segments/{segment_id}` | `MarketingDeletedResponse` |
+| `ListContactTopics(string contact, MarketingListParams)` | `GET /contacts/{contact}/topics` | `MarketingList<ContactTopic>` |
+| `UpdateContactTopics(string contact, List<TopicSubscription>)` | `PATCH /contacts/{contact}/topics` | `MarketingObjectResponse` |
+| `ListContactActivity(string contact, ListContactActivityParams)` | `GET /contacts/{contact}/activity` | `MarketingList<ContactActivity>` |
+| `GetContactEngagement(string contact)` | `GET /contacts/{contact}/engagement` | `ContactEngagement` |
+| `ListContactConsentHistory(string contact, MarketingListParams)` | `GET /contacts/{contact}/consent-history` | `MarketingList<ConsentRecord>` |
+
+`contact` is the contact's id or email address. `ListContactsParams` adds `SegmentId`, `Search`,
+`Deleted` and `Status` (any of `subscribed`, `unsubscribed`, `deleted`). `DeleteContact` is a soft delete:
+`RestorableUntil` says how long `RestoreContact` can bring it back (30 days). In `Properties`, a key set to
+`null` clears that property and keys you leave out keep their value.
+
+```csharp
+CreateContactResponse created = marketing.CreateContact(new CreateContactRequest
+{
+    Email = "jane@example.com",
+    FirstName = "Jane",
+    Properties = new Dictionary<string, object> { ["plan"] = "pro" }
+});
+
+Contact jane = marketing.GetContact("jane@example.com");
+
+marketing.UpdateContactTopics("jane@example.com", new List<TopicSubscription>
+{
+    new TopicSubscription { Id = topicId, Subscription = "opt_out" }
+});
+```
+
+### Contact properties
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListContactProperties(MarketingListParams)` | `GET /contact-properties` | `MarketingList<ContactProperty>` |
+| `CreateContactProperty(CreateContactPropertyRequest)` | `POST /contact-properties` | `MarketingObjectResponse` |
+| `GetContactProperty(string id)` | `GET /contact-properties/{id}` | `ContactProperty` |
+| `UpdateContactProperty(string id, UpdateContactPropertyRequest)` | `PATCH /contact-properties/{id}` | `MarketingObjectResponse` |
+| `DeleteContactProperty(string id)` | `DELETE /contact-properties/{id}` | `MarketingDeletedResponse` |
+
+`Type` is `string`, `number`, `boolean` or `date` (`YYYY-MM-DD`), and can't be changed later.
+
+```csharp
+marketing.CreateContactProperty(new CreateContactPropertyRequest
+{
+    Key = "plan", Type = "string", Label = "Plan", FallbackValue = "free"
+});
+```
+
+### Contact imports
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListContactImports(ListContactImportsParams)` | `GET /contacts/imports` | `MarketingList<ContactImport>` |
+| `CreateContactImport(CreateContactImportRequest)` | `POST /contacts/imports` | `ContactImport` |
+| `GetContactImport(string id)` | `GET /contacts/imports/{id}` | `ContactImport` |
+| `PreviewContactImport(string id)` | `GET /contacts/imports/{id}/preview` | `ContactImportPreview` |
+| `StartContactImport(string id, StartContactImportRequest)` | `POST /contacts/imports/{id}/start` | `ContactImport` |
+
+Create the import with the file's exact size, `PUT` the file to `Upload.Url` with `Upload.Headers`,
+preview it, start it with a column map, then poll `GetContactImport` until `Status` is `completed`,
+`failed` or `stopped`. The SDK uses the presigned-upload form of `POST /contacts/imports`; it does not
+send the one-call `multipart/form-data` form.
+
+```csharp
+ContactImport import = marketing.CreateContactImport(new CreateContactImportRequest
+{
+    FileName = "contacts.csv", ContentType = "text/csv", SizeBytes = new FileInfo("contacts.csv").Length
+});
+// PUT the file to import.Upload.Url with import.Upload.Headers using your HTTP client
+
+ContactImportPreview preview = marketing.PreviewContactImport(import.Id);
+marketing.StartContactImport(import.Id, new StartContactImportRequest
+{
+    ColumnMap = preview.SuggestedColumnMap,
+    OnConflict = "upsert"
+});
+```
+
+### Segments
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListSegments(ListSegmentsParams)` | `GET /segments` | `MarketingList<Segment>` |
+| `CreateSegment(SegmentRequest)` | `POST /segments` | `CreateSegmentResponse` |
+| `PreviewSegment(object filter)` | `POST /segments/preview` | `SegmentPreview` |
+| `GetSegmentMetrics(SegmentMetricsParams)` | `GET /segments/metrics` | `MarketingMetrics` |
+| `GetSegment(string id)` | `GET /segments/{id}` | `Segment` |
+| `UpdateSegment(string id, SegmentRequest)` | `PATCH /segments/{id}` | `MarketingObjectResponse` |
+| `DeleteSegment(string id)` | `DELETE /segments/{id}` | `MarketingDeletedResponse` |
+| `ListSegmentContacts(string id, MarketingListParams)` | `GET /segments/{id}/contacts` | `MarketingList<Contact>` |
+| `LinkSegmentForm(string id, string formId)` | `POST /segments/{id}/forms` | `MarketingObjectResponse` |
+| `UnlinkSegmentForm(string id, string formId)` | `DELETE /segments/{id}/forms/{form_id}` | `MarketingObjectResponse` |
+
+Leave `Filter` null for a static segment. Filters are `{"type": "rule", "field", "operator", "value"}`
+or `{"type": "and" | "or", "rules": [...]}`. `LinkSegmentForm` adds people who submit a Paubox form to the
+segment.
+
+```csharp
+var filter = new
+{
+    type = "and",
+    rules = new object[]
+    {
+        new { type = "rule", field = "contact.properties.plan", @operator = "eq", value = "pro" },
+        new { type = "rule", field = "contact.unsubscribed", @operator = "eq", value = false }
+    }
+};
+
+SegmentPreview preview = marketing.PreviewSegment(filter);
+CreateSegmentResponse segment = marketing.CreateSegment(new SegmentRequest { Name = "Pro plan", Filter = filter });
+marketing.LinkSegmentForm(segment.Id, formId);
+```
+
+### Topics
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListTopics(MarketingListParams)` | `GET /topics` | `MarketingList<Topic>` |
+| `CreateTopic(CreateTopicRequest)` | `POST /topics` | `MarketingObjectResponse` |
+| `GetTopic(string id)` | `GET /topics/{id}` | `Topic` |
+| `UpdateTopic(string id, UpdateTopicRequest)` | `PATCH /topics/{id}` | `MarketingObjectResponse` |
+| `DeleteTopic(string id)` | `DELETE /topics/{id}` | `MarketingDeletedResponse` |
+
+```csharp
+marketing.CreateTopic(new CreateTopicRequest
+{
+    Name = "Product news", DefaultSubscription = "opt_in", Visibility = "public"
+});
+```
+
+### Events
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListEvents(ListEventsParams)` | `GET /events` | `MarketingList<EventDefinition>` |
+| `CreateEvent(CreateEventRequest)` | `POST /events` | `MarketingObjectResponse` |
+| `SendEvent(SendEventRequest)` | `POST /events/send` | `SendEventResponse` |
+| `GetEvent(string idOrName)` | `GET /events/{id}` | `EventDefinition` |
+| `UpdateEvent(string idOrName, object schema)` | `PATCH /events/{id}` | `MarketingObjectResponse` |
+| `DeleteEvent(string idOrName)` | `DELETE /events/{id}` | `MarketingDeletedResponse` |
+
+Send an event to exactly one of `ContactId`, `Email` or `SegmentId`. Sending starts matching automations.
+
+```csharp
+marketing.CreateEvent(new CreateEventRequest
+{
+    Name = "plan_upgraded",
+    Schema = new Dictionary<string, string> { ["plan"] = "string", ["seats"] = "number" }
+});
+
+marketing.SendEvent(new SendEventRequest
+{
+    Event = "plan_upgraded", Email = "jane@example.com", Payload = new { plan = "pro", seats = 5 }
+});
+```
+
+### Broadcasts
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListBroadcasts(ListBroadcastsParams)` | `GET /broadcasts` | `MarketingList<Broadcast>` |
+| `CreateBroadcast(BroadcastRequest)` | `POST /broadcasts` | `MarketingObjectResponse` |
+| `GetBroadcastMetrics(BroadcastMetricsParams)` | `GET /broadcasts/metrics` | `MarketingMetrics` |
+| `GetBroadcast(string id)` | `GET /broadcasts/{id}` | `Broadcast` |
+| `UpdateBroadcast(string id, BroadcastRequest)` | `PATCH /broadcasts/{id}` | `MarketingObjectResponse` |
+| `DeleteBroadcast(string id)` | `DELETE /broadcasts/{id}` | `MarketingDeletedResponse` |
+| `DuplicateBroadcast(string id)` | `POST /broadcasts/{id}/duplicate` | `MarketingObjectResponse` |
+| `GetBroadcastAudience(string id)` | `GET /broadcasts/{id}/audience` | `BroadcastAudience` |
+| `PreviewBroadcast(string id, PreviewBroadcastRequest)` | `POST /broadcasts/{id}/preview` | `RenderedEmail` |
+| `TestBroadcast(string id, TestBroadcastRequest)` | `POST /broadcasts/{id}/test` | `MarketingList<TestSendResult>` |
+| `SendBroadcast(string id, SendBroadcastRequest)` | `POST /broadcasts/{id}/send` | `MarketingStatusResponse` |
+| `CancelBroadcast(string id)` | `POST /broadcasts/{id}/cancel` | `MarketingStatusResponse` |
+| `ListBroadcastRecipients(string id, string type, ListBroadcastRecipientsParams)` | `GET /broadcasts/{id}/recipients` | `MarketingList<BroadcastRecipient>` |
+| `ListBroadcastClickedLinks(string id, MarketingListParams)` | `GET /broadcasts/{id}/clicked-links` | `MarketingList<ClickedLink>` |
+
+Creating a broadcast always makes a draft. Check the audience, then send it, passing the count you
+approved: the send is refused (409) if the audience grew more than 5% beyond it. `ScheduledAt` is an
+RFC 3339 time or `in <n> minutes|hours|days`; leave it null to send now. Sending needs a physical address
+in settings.
+
+`ListBroadcastRecipients` requires `type` (`sent`, `delivered`, `delivery_delayed`, `opened`, `clicked`,
+`bounced`, `complained`, `unsubscribed`, `suppressed`, `failed` or `canceled`). `ListBroadcastRecipientsParams`
+adds `Email`, `BounceType` (with `bounced` only) and `Url` (with `clicked` only) to the paging fields.
+
+To switch a template-based draft to inline content, clear `TemplateId` in the same update that sets
+`Html` (the API rejects a draft with both). Clear `Html`, `Text` and `PreviewText` to go the other way.
+
+```csharp
+MarketingObjectResponse draft = marketing.CreateBroadcast(new BroadcastRequest
+{
+    Name = "October update",
+    SegmentId = segmentId,
+    TopicId = topicId,
+    From = "news@example.com",
+    Subject = "What is new in October",
+    Html = "<p>Hi {{contact.first_name}}</p><p><a href=\"{{{unsubscribe_url}}}\">Unsubscribe</a></p>"
+});
+
+BroadcastAudience audience = marketing.GetBroadcastAudience(draft.Id);
+marketing.SendBroadcast(draft.Id, new SendBroadcastRequest
+{
+    ScheduledAt = "in 2 hours",
+    ExpectedRecipientsCount = audience.RecipientsCount
+});
+
+MarketingMetrics metrics = marketing.GetBroadcastMetrics(new BroadcastMetricsParams
+{
+    BroadcastIds = new List<string> { draft.Id }
+});
+```
+
+### Automations
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListAutomations(ListAutomationsParams)` | `GET /automations` | `MarketingList<Automation>` |
+| `CreateAutomation(AutomationRequest)` | `POST /automations` | `MarketingObjectResponse` |
+| `GetAutomationMetrics(AutomationMetricsParams)` | `GET /automations/metrics` | `MarketingMetrics` |
+| `GetAutomation(string id)` | `GET /automations/{id}` | `Automation` |
+| `UpdateAutomation(string id, AutomationRequest)` | `PATCH /automations/{id}` | `MarketingObjectResponse` |
+| `DeleteAutomation(string id)` | `DELETE /automations/{id}` | `MarketingDeletedResponse` |
+| `DuplicateAutomation(string id)` | `POST /automations/{id}/duplicate` | `MarketingObjectResponse` |
+| `StopAutomation(string id, bool? cancelRuns)` | `POST /automations/{id}/stop` | `MarketingStatusResponse` |
+| `ListAutomationRuns(string id, ListAutomationRunsParams)` | `GET /automations/{id}/runs` | `MarketingList<AutomationRun>` |
+| `GetAutomationRun(string id, string runId)` | `GET /automations/{id}/runs/{run_id}` | `AutomationRun` |
+
+An automation is created disabled; enable it with `UpdateAutomation(id, new AutomationRequest { Status = "enabled" })`.
+
+```csharp
+MarketingObjectResponse automation = marketing.CreateAutomation(new AutomationRequest
+{
+    Name = "Upgrade follow-up",
+    Steps = new List<object>
+    {
+        new { key = "start", type = "trigger", config = new { event_name = "plan_upgraded" } },
+        new { key = "wait", type = "delay", config = new { duration = "1 day" } },
+        new { key = "follow_up", type = "send_email", config = new { template = new { id = templateId }, from = "news@example.com" } }
+    },
+    Connections = new List<AutomationConnection>
+    {
+        new AutomationConnection { From = "start", To = "wait", Type = "default" },
+        new AutomationConnection { From = "wait", To = "follow_up", Type = "default" }
+    }
+});
+
+marketing.UpdateAutomation(automation.Id, new AutomationRequest { Status = "enabled" });
+```
+
+### Exports
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListExports(MarketingListParams)` | `GET /exports` | `MarketingList<Export>` |
+| `CreateExport(CreateExportRequest)` | `POST /exports` | `Export` |
+| `GetExport(string id)` | `GET /exports/{id}` | `Export` |
+
+Poll `GetExport` until `Status` is `completed`; `DownloadUrl` is valid for 15 minutes and each read issues a new one.
+
+```csharp
+Export export = marketing.CreateExport(new CreateExportRequest { Type = "contacts", SegmentId = segmentId });
+```
+
+### Audit log
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListAuditLog(ListAuditLogParams)` | `GET /audit-log` | `MarketingList<AuditEntry>` |
+
+```csharp
+var entries = marketing.ListAuditLog(new ListAuditLogParams
+{
+    Action = "broadcast.scheduled", StartDate = "2026-10-01", Limit = 50
+});
+```
+
+### Settings
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `GetSettings()` | `GET /settings` | `MarketingSettings` |
+| `UpdateSettings(UpdateSettingsRequest)` | `PATCH /settings` | `MarketingSettings` |
+
+`UpdateSettingsRequest` has the sections `Business` (`UpdateBusinessSettings`), `Sending`
+(`UpdateSendingSettings`), `UnsubscribePage` (`UpdateUnsubscribePageSettings`) and `AutoPause`
+(`UpdateAutoPauseSettings`). Only the sections and fields you set are sent, and setting a field to `null`
+clears it. The read-only `logo_url` has no field here, so it is never sent. The unsubscribe page logo
+upload (`PUT`/`DELETE /settings/unsubscribe_page/logo`) is not available yet, so the SDK doesn't wrap it.
+
+```csharp
+marketing.UpdateSettings(new UpdateSettingsRequest
+{
+    Business = new UpdateBusinessSettings { CompanyName = "Acme", PhysicalAddress = "1 Main St, Springfield, CA 90000" },
+    UnsubscribePage = new UpdateUnsubscribePageSettings { PrimaryColor = null }
+});
+```
+
+### Templates
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListTemplates(ListTemplatesParams)` | `GET /templates` | `MarketingList<Template>` |
+| `CreateTemplate(TemplateRequest)` | `POST /templates` | `Template` |
+| `GetTemplate(string idOrAlias)` | `GET /templates/{template}` | `Template` |
+| `UpdateTemplate(string idOrAlias, TemplateRequest)` | `PATCH /templates/{template}` | `Template` |
+| `DeleteTemplate(string idOrAlias)` | `DELETE /templates/{template}` | `MarketingDeletedResponse` |
+| `PublishTemplate(string idOrAlias)` | `POST /templates/{template}/publish` | `Template` |
+| `DuplicateTemplate(string idOrAlias)` | `POST /templates/{template}/duplicate` | `Template` |
+| `RenderTemplate(string idOrAlias, RenderTemplateRequest)` | `POST /templates/{template}/render` | `RenderedEmail` |
+| `RevertTemplate(string idOrAlias, string versionId)` | `POST /templates/{template}/revert` | `Template` |
+| `ListTemplateVersions(string idOrAlias, MarketingListParams)` | `GET /templates/{template}/versions` | `MarketingList<TemplateVersion>` |
+| `GetTemplateVersion(string idOrAlias, string versionId)` | `GET /templates/{template}/versions/{version_id}` | `TemplateVersion` |
+| `ListTemplateFolders(MarketingListParams)` | `GET /template-folders` | `MarketingList<TemplateFolder>` |
+| `CreateTemplateFolder(string name)` | `POST /template-folders` | `TemplateFolder` |
+| `GetTemplateFolder(string id)` | `GET /template-folders/{id}` | `TemplateFolder` |
+| `UpdateTemplateFolder(string id, string name)` | `PATCH /template-folders/{id}` | `TemplateFolder` |
+| `DeleteTemplateFolder(string id)` | `DELETE /template-folders/{id}` | `MarketingDeletedResponse` |
+
+These are the Email API's versioned templates, which broadcasts and automation `send_email` steps use.
+They are separate from the older dynamic templates under `EmailLibrary`.
+
+```csharp
+Template template = marketing.CreateTemplate(new TemplateRequest
+{
+    Name = "Welcome", Alias = "welcome", Subject = "Welcome, {{first_name}}", Html = "<p>Hi {{first_name}}</p>"
+});
+marketing.PublishTemplate("welcome");
+RenderedEmail rendered = marketing.RenderTemplate("welcome", new RenderTemplateRequest
+{
+    Variables = new Dictionary<string, object> { ["first_name"] = "Jane" }
+});
+```
+
+### Suppressions
+
+| Method | HTTP | Returns |
+|---|---|---|
+| `ListSuppressions(ListSuppressionsParams)` | `GET /suppressions` | `MarketingList<Suppression>` |
+| `CreateSuppression(CreateSuppressionRequest)` | `POST /suppressions` | `Suppression` |
+| `GetSuppression(string idOrEmail)` | `GET /suppressions/{suppression}` | `Suppression` |
+| `DeleteSuppression(string idOrEmail)` | `DELETE /suppressions/{suppression}` | `MarketingDeletedResponse` |
+| `AddSuppressions(List<string> emails)` | `POST /suppressions/batch/add` | `MarketingList<MarketingObjectResponse>` |
+| `RemoveSuppressions(RemoveSuppressionsRequest)` | `POST /suppressions/batch/remove` | `MarketingList<MarketingDeletedResponse>` |
+
+Suppressions apply to all mail sent through the Email API. The batch calls take 1 to 100 entries;
+`RemoveSuppressionsRequest` takes either `Emails` or `Ids`, not both.
+
+```csharp
+marketing.CreateSuppression(new CreateSuppressionRequest { Email = "jane@example.com", Reason = "manual" });
+marketing.AddSuppressions(new List<string> { "a@example.com", "b@example.com" });
+marketing.RemoveSuppressions(new RemoveSuppressionsRequest { Emails = new List<string> { "a@example.com" } });
+```
+
+---
+
 ## Forms API
 
 **Base URL:** `https://api.paubox.com/v1/forms/`
@@ -204,11 +669,13 @@ Retrieves the full definition of a form (HTML, JSON schema, CSS) by its UUID.
 | `Type` | `string` | Form type |
 | `Recipient` | `string` | Address notified on submission |
 | `OldFormId` | `int?` | Legacy form ID, if migrated |
-| `SubscriptionListId` | `string` | Associated subscription list ID |
+| `SubscriptionListId` | `string` | Legacy Paubox Marketing subscription list ID (see below) |
 | `Deleted` | `bool` | Soft-delete flag |
 | `Archived` | `bool` | Archive flag |
 | `CreatedAt` | `DateTime` | Creation timestamp |
 | `UpdatedAt` | `DateTime` | Last update timestamp |
+
+`SubscriptionListId` links a form to a legacy Paubox Marketing subscription list. The Forms service still honours it for forms already linked that way, but new forms should be linked to a Marketing segment in the Email API with `POST https://api.paubox.com/v1/email/segments/{segment_id}/forms` (body `{"form_id": "..."}`), which `MarketingLibrary.LinkSegmentForm(segmentId, formId)` wraps.
 
 **Errors:** Throws `PauboxApiException` if the form is not found or the response is invalid.
 
@@ -309,7 +776,7 @@ Creates a new form.
 | `Recipient` | `string` | No | Address notified on submission |
 | `Signable` | `bool` | No | Whether the form supports e-signatures |
 | `SignatureConfirmationLabel` | `string` | No | Label shown on signature confirmation |
-| `SubscriptionListId` | `string` | No | Associated subscription list ID |
+| `SubscriptionListId` | `string` | No | Legacy Paubox Marketing subscription list ID (see [`GetForm`](#getformstring-formid--form)) |
 | `Type` | `string` | No | Form type |
 | `Active` | `bool` | No | Whether the form accepts submissions |
 | `Version` | `int` | No | Schema version |
@@ -362,7 +829,7 @@ and fields left `null` are omitted from the request body and left unchanged by t
 | `VanityUrl` | `string` | Custom URL slug |
 | `Recipient` | `string` | Address notified on submission |
 | `Active` | `bool?` | Whether the form accepts submissions |
-| `SubscriptionListId` | `string` | Associated subscription list ID |
+| `SubscriptionListId` | `string` | Legacy Paubox Marketing subscription list ID (see [`GetForm`](#getformstring-formid--form)) |
 
 **Response:** `UpdateFormResponse`
 
@@ -720,10 +1187,15 @@ webhooks.DeleteWebhookEndpoint(id);
 
 ## Error Handling
 
-Every management method throws `PauboxApiException` on a non-2xx HTTP response. The exception's
-`Message` property carries only `{verb} {endpoint} -> {status}` — the raw response body is on
-the `Body` property so structured loggers (Sentry, Application Insights, most .NET logging
-sinks) that record `Exception.Message` by default don't pick up submitter-supplied content.
+Every management method throws `PauboxApiException` on a non-2xx HTTP response. `Name`, `Detail` and
+`ErrorCode` come from the body: from the `{"statusCode", "name", "message"}` envelope, or from the first
+entry of an `{"errors": [{"code", "title", "details"}]}` body (see the Marketing section above); they are
+`null` for other bodies. The exception's `Message` property carries only `{verb} {path} -> {status}`,
+with the query string dropped and every id, email or other variable path segment replaced by `:id`
+(for example `DELETE contacts/:id/segments/:id -> 404`). The raw response body is on the `Body` property
+and the full request path, including ids, emails and query, is on `Endpoint`, so structured loggers
+(Sentry, Application Insights, most .NET logging sinks) that record `Exception.Message` by default don't
+pick up submitter-supplied content or contact emails.
 
 ```csharp
 try
@@ -732,8 +1204,8 @@ try
 }
 catch (PauboxApiException ex)
 {
-    // ex.StatusCode, ex.Verb, ex.Endpoint are always safe to log
-    logger.LogWarning("Forms API {Status}: {Verb} {Endpoint}", ex.StatusCode, ex.Verb, ex.Endpoint);
+    // ex.Message, ex.StatusCode and ex.Verb are safe to log; ex.Endpoint can contain emails and ids
+    logger.LogWarning("Forms API error: {Message}", ex.Message);
 
     // ex.Body carries the raw response — opt in when you know the endpoint's contract
     if (ex.StatusCode == 404) { /* handle */ }

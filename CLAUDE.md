@@ -9,6 +9,7 @@ This is the official Paubox C# SDK. It wraps two Paubox APIs:
 | Library | Class | Base URL | Auth |
 |---|---|---|---|
 | Email API | `EmailLibrary` | `https://api.paubox.com/v1/email/` | `Token token={apiKey}` header |
+| Email API (marketing resources) | `MarketingLibrary` | `https://api.paubox.com/v1/email/` | Same key and header as `EmailLibrary` |
 | Forms API | `FormsLibrary` | `https://api.paubox.com/v1/forms/` | Scoped API key (`Bearer {apiKey}`, `forms` scope) for management endpoints; public endpoints unauthenticated |
 
 ## Repository Structure
