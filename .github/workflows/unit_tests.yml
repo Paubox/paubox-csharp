@@ -63,3 +63,31 @@ jobs:
               Paubox_Csharp/EmailLib/WebhookLibrary.cs \
               | sed 's#/*$#/endpoints#'
           } | .github/scripts/route-check.sh
+
+  marketing-route-check:
+    name: Marketing paths are routed
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Probe every path the Marketing client builds
+        run: |
+          lib=Paubox_Csharp/EmailLib/MarketingLibrary.cs
+          base=$(grep -oE 'https://api\.paubox\.com[a-zA-Z0-9/_.-]*' "$lib" | sort -u)
+          test "$(printf '%s\n' "$base" | wc -l)" -eq 1
+          paths=$(grep -v 'KeyValuePair' "$lib" | grep -oE '"[a-z][a-z-]*(/[a-z][a-z-]*)*/?"' | tr -d '"' | sed 's#/*$##' | sort -u)
+          test -n "$paths"
+          fail=0
+          for p in $paths; do
+            code=$(curl -sS -m 20 -o body.json -w '%{http_code}' \
+              -H 'Authorization: Token token=route-check-not-a-real-key' \
+              -H 'Accept: application/json' "${base%/}/$p" || true)
+            if { [ "$code" = 401 ] || [ "$code" = 403 ]; } \
+              && jq -e 'type == "object" and ((.name | type) == "string" or (.errors[0].title | type) == "string")' body.json > /dev/null 2>&1; then
+              echo "ok   $code $p"
+            else
+              echo "FAIL $code $p: $(head -c 200 body.json 2>/dev/null)"
+              fail=1
+            fi
+          done
+          exit "$fail"
