@@ -2,6 +2,13 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.1.0](https://github.com/Paubox/paubox-csharp/compare/v2.0.0...v2.1.0) (2026-12-15)
+
+
+### Features
+
+* add the Marketing API (contacts, segments, broadcasts, automations and more) to the Email API SDK ([#43](https://github.com/Paubox/paubox-csharp/issues/43)) ([e1cbd60](https://github.com/Paubox/paubox-csharp/commit/e1cbd60cb724b4933fd558790d32edba8da7e2de))
+
 ## [2.0.0](https://github.com/Paubox/paubox-csharp/compare/v1.3.1...v2.0.0) (2026-10-14)
 
 
