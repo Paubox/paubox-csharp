@@ -169,6 +169,69 @@ public class SubmitFormTest
         Assert.IsNull(capturedAuth);
     }
 
+    private const string CaptchaRequired =
+        "{\"message\":\"This form needs an hCaptcha check.\",\"code\":\"captcha_required\"}";
+
+    // Answers the first request with the given refusal, and a request with a key as told.
+    private List<string> SubmitAgainst(string apiKey, int status, string body, bool keyAccepted,
+                                       out PauboxApiException error)
+    {
+        var sent = new List<string>();
+        var bodies = new List<string>();
+        var helper = new Mock<IAPIHelper>();
+        helper
+            .Setup(x => x.CallToAPI(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), "POST", It.IsAny<string>()))
+            .Returns<string, string, string, string, string>((baseUrl, uri, auth, verb, requestBody) =>
+            {
+                sent.Add(auth);
+                bodies.Add(requestBody);
+                if (auth != null && keyAccepted) return "";
+                throw new PauboxApiException(status, verb, uri, body);
+            });
+
+        error = null;
+        try
+        {
+            new FormsLibrary(helper.Object, apiKey).SubmitForm(FormId, new Dictionary<string, object> { ["key"] = "value" });
+        }
+        catch (PauboxApiException e)
+        {
+            error = e;
+        }
+        Assert.IsTrue(bodies.TrueForAll(b => b == bodies[0]));
+        return sent;
+    }
+
+    [Test]
+    public void TestSubmitFormSendsKeyOnceFormRequiresCaptcha()
+    {
+        var sent = SubmitAgainst("test-key", 422, CaptchaRequired, true, out var error);
+        Assert.IsNull(error);
+        CollectionAssert.AreEqual(new[] { null, "Bearer test-key" }, sent);
+    }
+
+    [Test]
+    public void TestSubmitFormThrowsWhenKeyCannotAccessCaptchaForm()
+    {
+        var sent = SubmitAgainst("test-key", 422, CaptchaRequired, false, out var error);
+        Assert.AreEqual(2, sent.Count);
+        Assert.AreEqual(422, error.StatusCode);
+        Assert.AreEqual("captcha_required", error.ErrorCode);
+    }
+
+    [TestCase(null, 422, CaptchaRequired)]
+    [TestCase(" ", 422, CaptchaRequired)]
+    [TestCase("test-key", 422, "{\"message\":\"x\",\"code\":\"captcha_failed\"}")]
+    [TestCase("test-key", 422, "not json")]
+    [TestCase("test-key", 404, CaptchaRequired)]
+    [TestCase("test-key", 500, "")]
+    public void TestSubmitFormDoesNotSendKeyOtherwise(string apiKey, int status, string body)
+    {
+        var sent = SubmitAgainst(apiKey, status, body, true, out var error);
+        CollectionAssert.AreEqual(new string[] { null }, sent);
+        Assert.AreEqual(status, error.StatusCode);
+    }
+
     // ------------------------------------------------------------
     // Helper methods
 

@@ -606,7 +606,7 @@ marketing.RemoveSuppressions(new RemoveSuppressionsRequest { Emails = new List<s
 The Forms API has two tiers of endpoints:
 
 - **Public endpoints** (`GetForm`, `SubmitForm`) require no authentication — they are intended
-  for form embed usage.
+  for form embed usage. The exception is `SubmitForm` on a form that requires hCaptcha (below).
 - **Management endpoints** (all other methods) require a **scoped API key** sent as a Bearer
   token. The key must carry the `forms` scope:
 
@@ -709,6 +709,8 @@ Maximum request size: **250 MB** (to support file attachments).
 - Throws `ArgumentNullException` if `formData` is null
 - Throws `ArgumentException` if `formId` is null or empty
 - Throws `PauboxApiException` if the API returns an error response (400 form not found, 404 invalid form data, etc.)
+
+**Forms that require hCaptcha:** only a person on the form page can pass that check. For such a form, `SubmitForm` sends the response with the client's API key instead (`new FormsLibrary(apiKey)`). The key needs the `forms` scope and access to the form, and is sent only when the form asks for it. Without such a key nothing is submitted, and `PauboxApiException` has `StatusCode` 422 and `ErrorCode` `captcha_required`.
 
 ---
 
@@ -1189,7 +1191,8 @@ webhooks.DeleteWebhookEndpoint(id);
 
 Every management method throws `PauboxApiException` on a non-2xx HTTP response. `Name`, `Detail` and
 `ErrorCode` come from the body: from the `{"statusCode", "name", "message"}` envelope, or from the first
-entry of an `{"errors": [{"code", "title", "details"}]}` body (see the Marketing section above); they are
+entry of an `{"errors": [{"code", "title", "details"}]}` body (see the Marketing section above). A top-level
+`code` also becomes `ErrorCode` (the Forms API sends `captcha_required`). They are
 `null` for other bodies. The exception's `Message` property carries only `{verb} {path} -> {status}`,
 with the query string dropped and every id, email or other variable path segment replaced by `:id`
 (for example `DELETE contacts/:id/segments/:id -> 404`). The raw response body is on the `Body` property
