@@ -2,6 +2,14 @@
 
 All notable changes to this project will be documented in this file.
 
+## [2.2.0](https://github.com/Paubox/paubox-csharp/compare/v2.1.0...v2.2.0) (2027-01-01)
+
+
+### Features
+
+* **errors:** PauboxApiException.ErrorCode reads a top-level code, such as captcha_required ([d0f3109](https://github.com/Paubox/paubox-csharp/commit/d0f310973553210bc6c850cfef118fb08ad5724b))
+* **forms:** submit to forms that require hCaptcha with the API key ([#45](https://github.com/Paubox/paubox-csharp/issues/45)) ([d0f3109](https://github.com/Paubox/paubox-csharp/commit/d0f310973553210bc6c850cfef118fb08ad5724b))
+
 ## [2.1.0](https://github.com/Paubox/paubox-csharp/compare/v2.0.0...v2.1.0) (2026-12-15)
 
 
