@@ -583,7 +583,8 @@ Non-2xx responses throw `PauboxApiException`, and `Body` keeps the raw response.
 `{"statusCode", "name", "message"}` body, `Name` is the API's error name (`not_found`, `conflict`,
 `validation_error`, ...) and `Detail` is its message. Auth failures from `/templates`,
 `/template-folders` and `/suppressions` use `{"errors": [{"code", "title", "details"}]}` instead; then
-`Name` is `title`, `Detail` is `details` and `ErrorCode` is `code`. `Message` never contains ids, emails
+`Name` is `title`, `Detail` is `details` and `ErrorCode` is `code`. A top-level `code`, as in the Forms API's
+`captcha_required`, also becomes `ErrorCode`. `Message` never contains ids, emails
 or query strings.
 
 ```csharp
@@ -608,7 +609,7 @@ Please also see the [API Documentation](https://docs.paubox.com/forms/get-form).
 
 ### Initializing the FormsLibrary
 
-For the public endpoints (`GetForm`, `SubmitForm`), `FormsLibrary` requires no credentials:
+For the public endpoints (`GetForm`, `SubmitForm`), `FormsLibrary` requires no credentials, except to submit to a form that [requires hCaptcha](api.md#authentication-forms):
 
 ```csharp
 var forms = new FormsLibrary();

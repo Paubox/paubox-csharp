@@ -36,7 +36,7 @@ namespace Paubox
             JObject first = FirstError(error);
             Name = Text(error?["name"]) ?? Text(first?["title"]);
             Detail = Text(error?["message"]) ?? Text(first?["details"]);
-            ErrorCode = Text(first?["code"]);
+            ErrorCode = Text(first?["code"]) ?? Text(error?["code"]);
         }
 
         private static string Redact(string endpoint)

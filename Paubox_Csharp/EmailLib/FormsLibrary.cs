@@ -148,9 +148,22 @@ namespace Paubox
             if (attachments != null && attachments.Length > 0)
                 body["attachments"] = attachments;
 
-            _apiHelper.CallToAPI(_baseUrl,
-                "api/forms/" + formId + "/submissions", null, "POST",
-                JsonConvert.SerializeObject(body, JsonSettings));
+            string requestUri = "api/forms/" + formId + "/submissions";
+            string requestBody = JsonConvert.SerializeObject(body, JsonSettings);
+
+            // Sends no key at first. A form that requires hCaptcha refuses that and takes
+            // a key that can access it instead, so the response is sent again with the key,
+            // if there is one. The refused request stored nothing, so this can't create a
+            // duplicate. A key sent up front would also let a response into an unpublished form.
+            try
+            {
+                _apiHelper.CallToAPI(_baseUrl, requestUri, null, "POST", requestBody);
+            }
+            catch (PauboxApiException e) when (e.StatusCode == 422 && e.ErrorCode == "captcha_required"
+                                               && !string.IsNullOrWhiteSpace(_apiKey))
+            {
+                _apiHelper.CallToAPI(_baseUrl, requestUri, RequireAuthHeader(), "POST", requestBody);
+            }
         }
 
         public FormsListResponse ListForms(FormsListParams parameters = null)
